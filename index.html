@@ -1,0 +1,665 @@
+<!doctype html>
+<html lang="zh-CN" data-mission="tianqin" data-view="formation">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#11111b" />
+    <meta
+      name="description"
+      content="交互探索天琴与 LISA 空间引力波探测编队、航天器和激光干涉响应。"
+    />
+    <title>Strain Atlas · 空间引力波观测台</title>
+    <link rel="icon" href="./assets/mark.svg?v=2" type="image/svg+xml" />
+    <link
+      rel="preload"
+      href="./assets/fonts/inter-latin-variable.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="./style.css?v=2" />
+    <script type="importmap">
+      { "imports": { "three": "./vendor/three.module.min.js" } }
+    </script>
+  </head>
+  <body>
+    <header class="masthead">
+      <div class="identity">
+        <span class="brand-wrap">
+          <img src="./assets/mark.svg?v=2" alt="" class="brand-symbol" width="28" height="28" />
+        </span>
+        <span class="wordmark">Strain Atlas</span>
+      </div>
+      <div class="topbar">
+        <div class="crumb" aria-label="当前位置">
+          <i data-icon="orbit"></i>
+          <span class="crumb-root">空间引力波观测台</span>
+          <b aria-hidden="true">/</b>
+          <span id="crumb-mission" class="crumb-mission">天琴计划</span>
+          <b aria-hidden="true">/</b>
+          <strong id="current-view">编队视图</strong>
+        </div>
+        <nav class="header-actions" aria-label="展示工具">
+          <button id="gallery-btn" class="quiet" title="静态图集 (G)" aria-haspopup="dialog">
+            <i data-icon="gallery"></i><span>静态图集</span>
+          </button>
+          <button id="guide-btn" class="quiet" title="观测手册 (?)" aria-haspopup="dialog">
+            <i data-icon="book"></i><span>观测手册</span>
+          </button>
+          <span class="action-sep" aria-hidden="true"></span>
+          <button id="export" class="primary" title="将当前视角导出为 2560 × 1440 PNG">
+            <i data-icon="camera"></i><span>导出视图</span>
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <div class="workbench">
+      <aside class="inspector" aria-label="任务与航天器配置">
+        <div id="mission-home">
+          <section id="mission-switch" class="mission-select">
+            <h2 class="rail-label">探测任务</h2>
+            <div class="mission-options" role="group" aria-label="选择探测任务">
+              <button data-mission="tianqin" class="mission-option" aria-pressed="true">
+                <svg class="mission-art" viewBox="0 0 56 50" aria-hidden="true">
+                  <defs>
+                    <radialGradient id="earthMini" cx="38%" cy="35%" r="65%">
+                      <stop stop-color="#89dceb" offset="0" />
+                      <stop stop-color="#74c7ec" offset=".42" />
+                      <stop stop-color="#45475a" offset=".82" />
+                      <stop stop-color="#1e1e2e" offset="1" />
+                    </radialGradient>
+                  </defs>
+                  <g transform="rotate(-24 28 25)">
+                    <ellipse
+                      cx="28"
+                      cy="25"
+                      rx="23.5"
+                      ry="10"
+                      fill="none"
+                      stroke="#74c7ec"
+                      stroke-opacity=".55"
+                      stroke-dasharray="2 3"
+                    />
+                    <circle cx="28" cy="25" r="10.5" fill="url(#earthMini)" />
+                    <path d="M5 23q9 18 41 8" fill="none" stroke="#94e2d5" stroke-width="1.25" />
+                    <circle cx="47.5" cy="31" r="2.1" fill="#b4befe" />
+                  </g>
+                </svg>
+                <span class="option-text">
+                  <strong>天琴计划</strong>
+                  <small>地心轨道 · 10⁵ km</small>
+                </span>
+                <b class="radio-mark" aria-hidden="true"></b>
+              </button>
+              <button data-mission="lisa" class="mission-option" aria-pressed="false">
+                <svg class="mission-art" viewBox="0 0 56 50" aria-hidden="true">
+                  <g transform="rotate(-25 28 25)">
+                    <ellipse
+                      cx="28"
+                      cy="25"
+                      rx="23.5"
+                      ry="10.5"
+                      stroke="#fab387"
+                      stroke-opacity=".48"
+                      stroke-dasharray="2 3"
+                      fill="none"
+                    />
+                    <circle cx="27" cy="25" r="9.5" fill="#fab387" opacity=".18" />
+                    <circle cx="27" cy="25" r="5.2" fill="#f9e2af" />
+                    <path
+                      d="M40 11l8 2-5 5z"
+                      fill="none"
+                      stroke="#fab387"
+                      stroke-width="1.2"
+                      stroke-linejoin="round"
+                    />
+                    <path d="M5 26q3 10 19 10" fill="none" stroke="#f5e0dc" stroke-opacity=".55" />
+                  </g>
+                </svg>
+                <span class="option-text">
+                  <strong>LISA</strong>
+                  <small>日心轨道 · 1.00 AU</small>
+                </span>
+                <b class="radio-mark" aria-hidden="true"></b>
+              </button>
+            </div>
+          </section>
+        </div>
+
+        <div id="detail-home">
+          <div id="inspector-details">
+            <section class="inspect-section" id="geometry-panel">
+              <div class="section-head">
+                <h2 class="rail-label">阵列参数</h2>
+                <span id="mission-orbit-tag" class="mono-pill">地心 · 3 星</span>
+              </div>
+              <div class="lead-metric">
+                <span>名义干涉臂长</span>
+                <div><strong id="arm-number">173,205</strong><b>km</b></div>
+              </div>
+              <dl class="metrics">
+                <div>
+                  <dt><i data-icon="ruler"></i>轨道半径</dt>
+                  <dd id="metric-radius">100,000 km</dd>
+                </div>
+                <div>
+                  <dt><i data-icon="clock"></i>轨道周期</dt>
+                  <dd id="metric-period">3.64 d</dd>
+                </div>
+                <div>
+                  <dt><i data-icon="beam"></i>单程光时</dt>
+                  <dd id="metric-delay">0.578 s</dd>
+                </div>
+              </dl>
+            </section>
+
+            <section class="inspect-section orbit-controls" id="orbit-panel">
+              <div class="section-head">
+                <h2 class="rail-label">轨道推演</h2>
+                <span id="orbit-time" class="mono-pill">T + 0.00 d</span>
+              </div>
+              <div class="orbit-stack">
+                <button class="outline orbit-toggle" id="orbit-play" aria-pressed="false">
+                  <i data-icon="play"></i><span>推进轨道</span>
+                </button>
+                <div class="rate-row">
+                  <span class="sub-label">推演倍率</span>
+                  <div
+                    class="segmented segmented-sm"
+                    id="orbit-rate"
+                    role="radiogroup"
+                    aria-label="轨道推演倍率"
+                  >
+                    <span class="seg-thumb" aria-hidden="true"></span>
+                    <button type="button" role="radio" data-rate="0.25" aria-checked="false">
+                      0.25×
+                    </button>
+                    <button type="button" role="radio" data-rate="1" aria-checked="true">
+                      1×
+                    </button>
+                    <button type="button" role="radio" data-rate="4" aria-checked="false">
+                      4×
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="inspect-section" id="instrument-panel" hidden>
+              <div class="section-head">
+                <h2 class="rail-label">航天器构造</h2>
+                <span id="craft-id" class="mono-pill">TQ–01</span>
+              </div>
+              <div class="craft-picker">
+                <div
+                  class="segmented segmented-full"
+                  id="satellite-choice"
+                  role="radiogroup"
+                  aria-label="选择航天器"
+                >
+                  <span class="seg-thumb" aria-hidden="true"></span>
+                  <button type="button" role="radio" data-sat="0" aria-checked="true">TQ–01</button>
+                  <button type="button" role="radio" data-sat="1" aria-checked="false">TQ–02</button>
+                  <button type="button" role="radio" data-sat="2" aria-checked="false">TQ–03</button>
+                </div>
+              </div>
+              <div class="part-list" id="part-list"></div>
+              <div class="info-card">
+                <span class="info-eyebrow" id="part-en">TELESCOPE ASSEMBLY</span>
+                <p class="part-description" id="part-description"></p>
+              </div>
+              <label class="explosion-row">
+                <span class="switch-label">分解结构<kbd class="keycap">E</kbd></span>
+                <input id="explode" type="checkbox" />
+                <b class="switch" aria-hidden="true"></b>
+              </label>
+            </section>
+
+            <section class="inspect-section" id="source-panel" hidden>
+              <div class="section-head">
+                <h2 class="rail-label">波源参数</h2>
+                <span id="source-band" class="mono-pill">0.8–3.0 mHz</span>
+              </div>
+              <div
+                class="source-list"
+                id="source-choice"
+                role="radiogroup"
+                aria-label="波源类型"
+              >
+                <button type="button" role="radio" data-event="chirp" aria-checked="true">
+                  <strong>双黑洞啁啾</strong>
+                  <span>0.8–3.0 mHz</span>
+                </button>
+                <button type="button" role="radio" data-event="binary" aria-checked="false">
+                  <strong>双白矮星</strong>
+                  <span>6.22 mHz</span>
+                </button>
+                <button type="button" role="radio" data-event="packet" aria-checked="false">
+                  <strong>窄带波包</strong>
+                  <span>2.4 mHz</span>
+                </button>
+              </div>
+              <div class="info-card">
+                <p class="part-description" id="source-description"></p>
+              </div>
+              <dl class="metrics source-metrics">
+                <div>
+                  <dt>引力波频率</dt>
+                  <dd id="source-f"></dd>
+                </div>
+                <div>
+                  <dt><i class="chan-dot chan-plus" aria-hidden="true"></i>加偏振 h₊</dt>
+                  <dd id="source-plus"></dd>
+                </div>
+                <div>
+                  <dt><i class="chan-dot chan-cross" aria-hidden="true"></i>叉偏振 h×</dt>
+                  <dd id="source-cross"></dd>
+                </div>
+              </dl>
+              <button class="outline source-play" id="source-play" aria-pressed="false">
+                <i data-icon="play"></i><span>播放事件</span>
+              </button>
+            </section>
+          </div>
+        </div>
+
+        <div class="rail-foot">
+          <span class="sim-state" data-active="false">
+            <i aria-hidden="true"></i><span id="simulation-status">模拟就绪</span>
+          </span>
+          <span class="rail-tag">名义轨道模型</span>
+        </div>
+      </aside>
+
+      <main class="workspace">
+        <div class="mobile-strip">
+          <div id="mobile-missions"></div>
+          <button
+            id="inspect-open"
+            class="secondary"
+            aria-haspopup="dialog"
+            aria-controls="inspect-sheet"
+            aria-expanded="false"
+          >
+            <i data-icon="adjust"></i><span>阵列参数</span>
+          </button>
+        </div>
+
+        <section class="stage-shell" aria-labelledby="mission-title">
+          <div id="viewport" class="viewport" role="tabpanel" aria-labelledby="view-formation">
+            <canvas class="annotations" id="annotations" aria-hidden="true"></canvas>
+            <div class="scene-shade" aria-hidden="true"></div>
+            <div class="mission-heading">
+              <div id="scene-kicker" class="eyebrow"><b></b>TIANQIN / GEOCENTRIC</div>
+              <h1 id="mission-title">天琴计划</h1>
+              <p id="scene-caption">地球轨道三航天器激光干涉阵列</p>
+            </div>
+            <div class="scene-tools">
+              <div class="layer-tools">
+                <button
+                  id="layers-btn"
+                  class="glass"
+                  aria-label="图层"
+                  title="场景图层 (L)"
+                  aria-expanded="false"
+                  aria-controls="layer-pop"
+                >
+                  <i data-icon="layers"></i><span>图层</span>
+                  <b id="layers-dot" class="tool-dot" hidden aria-hidden="true"></b>
+                </button>
+                <div id="layer-pop" class="popover" hidden>
+                  <div class="popover-head">
+                    <h3>场景图层</h3>
+                    <button
+                      type="button"
+                      id="layers-reset"
+                      class="popover-reset"
+                      hidden
+                      title="恢复默认图层"
+                    >
+                      <i data-icon="reset"></i><span>恢复</span>
+                    </button>
+                  </div>
+                  <label>
+                    <span>激光链路</span>
+                    <input type="checkbox" data-layer="links" checked />
+                    <b class="switch" aria-hidden="true"></b>
+                  </label>
+                  <label>
+                    <span>轨道与参考线</span>
+                    <input type="checkbox" data-layer="orbits" checked />
+                    <b class="switch" aria-hidden="true"></b>
+                  </label>
+                  <label>
+                    <span>名称与标注</span>
+                    <input type="checkbox" data-layer="labels" checked />
+                    <b class="switch" aria-hidden="true"></b>
+                  </label>
+                  <label>
+                    <span>事件波面</span>
+                    <input type="checkbox" data-layer="waves" checked />
+                    <b class="switch" aria-hidden="true"></b>
+                  </label>
+                  <label id="equal-row" class="divided">
+                    <span>距离等比</span>
+                    <input id="equal" type="checkbox" />
+                    <b class="switch" aria-hidden="true"></b>
+                  </label>
+                </div>
+              </div>
+              <div class="tool-group">
+                <button
+                  id="reset-view"
+                  class="glass icon-btn"
+                  aria-label="复位视角"
+                  title="复位视角 (R)"
+                >
+                  <i data-icon="focus"></i>
+                </button>
+                <button
+                  id="fullscreen"
+                  class="glass icon-btn"
+                  aria-label="全屏场景"
+                  title="全屏场景"
+                >
+                  <i data-icon="expand"></i>
+                </button>
+                <button
+                  id="stage-export"
+                  class="glass icon-btn stage-export"
+                  aria-label="导出当前视图"
+                  title="导出当前视图"
+                >
+                  <i data-icon="camera"></i>
+                </button>
+              </div>
+            </div>
+
+            <div class="stage-key" id="stage-key">
+              <span class="key-link"></span>激光链路<span class="key-orbit"></span>轨道
+            </div>
+            <button class="scale-control" id="scale-control" title="切换展示比例与距离等比">
+              <i data-icon="ruler"></i><span id="scale-chip">展示比例</span>
+            </button>
+            <div id="fallback" class="fallback" hidden>
+              <b>当前显示静态展图</b>
+              <small>开启 WebGL 图形加速可旋转场景。</small>
+            </div>
+          </div>
+
+          <div class="view-tabs" id="view-tabs" role="tablist" aria-label="观测视角">
+            <span id="tab-indicator" aria-hidden="true"></span>
+            <button
+              id="view-formation"
+              role="tab"
+              data-view="formation"
+              aria-selected="true"
+              aria-controls="viewport"
+              tabindex="0"
+              title="编队视图 (1)"
+            >
+              <i data-icon="triangle"></i><span>编队视图</span>
+            </button>
+            <button
+              id="view-orbit"
+              role="tab"
+              data-view="orbit"
+              aria-selected="false"
+              aria-controls="viewport"
+              tabindex="-1"
+              title="轨道全景 (2)"
+            >
+              <i data-icon="orbit"></i><span>轨道全景</span>
+            </button>
+            <button
+              id="view-craft"
+              role="tab"
+              data-view="craft"
+              aria-selected="false"
+              aria-controls="viewport"
+              tabindex="-1"
+              title="航天器特写 (3)"
+            >
+              <i data-icon="craft"></i><span>航天器</span>
+            </button>
+            <button
+              id="view-source"
+              role="tab"
+              data-view="source"
+              aria-selected="false"
+              aria-controls="viewport"
+              tabindex="-1"
+              title="波源视图 (4)"
+            >
+              <i data-icon="waveform"></i><span>波源</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="signal" aria-labelledby="signal-title">
+          <div class="signal-heading">
+            <div class="signal-title">
+              <span class="signal-badge-icon"><i data-icon="waveform"></i></span>
+              <h2 id="signal-title">引力波响应</h2>
+              <span class="synthetic">合成信号</span>
+            </div>
+            <div class="signal-controls">
+              <div
+                class="segmented segmented-events"
+                id="event-select"
+                role="radiogroup"
+                aria-label="选择引力波事件"
+              >
+                <span class="seg-thumb" aria-hidden="true"></span>
+                <button type="button" role="radio" data-event="chirp" aria-checked="true">
+                  双黑洞啁啾
+                </button>
+                <button type="button" role="radio" data-event="binary" aria-checked="false">
+                  双白矮星
+                </button>
+                <button type="button" role="radio" data-event="packet" aria-checked="false">
+                  窄带波包
+                </button>
+              </div>
+              <button id="event-play" class="event-play" aria-pressed="false" title="播放或暂停事件 (Space)">
+                <i data-icon="play"></i><span>播放事件</span>
+              </button>
+            </div>
+          </div>
+          <div class="signal-body">
+            <div class="trace-panel">
+              <div class="graph-box">
+                <canvas id="signal-graph" aria-hidden="true"></canvas>
+                <input
+                  id="seek"
+                  type="range"
+                  min="0"
+                  max="1000"
+                  step="1"
+                  value="0"
+                  aria-label="引力波事件时间"
+                />
+                <div class="trace-tip" id="trace-tip" hidden aria-hidden="true"></div>
+              </div>
+              <div class="graph-footer">
+                <div class="trace-keys">
+                  <span class="source-line"></span>入射 h₊
+                  <span class="response-line"></span>两臂差分 <b id="response-node">TQ–01</b>
+                </div>
+                <time id="event-time">00:00 / 90:00</time>
+              </div>
+            </div>
+            <div class="measurement">
+              <div class="measure-head">
+                <span class="measure-label">两臂光程差</span>
+                <small id="measurement-status">等待事件</small>
+              </div>
+              <output id="measurement-value" aria-live="off">0.000 <small>pm</small></output>
+              <div class="strain-meter" aria-hidden="true">
+                <span class="strain-zero"></span>
+                <span id="strain-fill" class="strain-fill"></span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <footer class="workspace-foot">
+          <span class="hint-desktop">
+            <i data-icon="mouse"></i>拖动旋转 · 滚轮缩放
+            <span class="foot-sep" aria-hidden="true"></span>
+            <kbd class="keycap">1–4</kbd> 视角 · <kbd class="keycap">Space</kbd> 播放 ·
+            <kbd class="keycap">R</kbd> 复位
+          </span>
+          <span class="hint-touch"><i data-icon="touch"></i>单指拖动旋转 · 双指捏合缩放</span>
+          <span>应变单位 10⁻²¹</span>
+        </footer>
+      </main>
+    </div>
+
+    <dialog id="inspect-sheet" class="sheet" aria-labelledby="sheet-title">
+      <div class="dialog-heading">
+        <h2 id="sheet-title">观测参数</h2>
+        <button class="icon-btn" data-close aria-label="关闭参数"><i data-icon="close"></i></button>
+      </div>
+      <div id="sheet-slot"></div>
+    </dialog>
+
+    <dialog id="guide" aria-labelledby="guide-title">
+      <div class="dialog-heading">
+        <div>
+          <h2 id="guide-title">观测手册</h2>
+          <p>操作方式、轨道模型与引力波投影说明</p>
+        </div>
+        <button class="icon-btn" data-close aria-label="关闭手册"><i data-icon="close"></i></button>
+      </div>
+      <div class="guide-body">
+        <details class="guide-topic" open>
+          <summary>从编队到单星<i data-icon="chevron"></i></summary>
+          <div class="topic-content">
+            <p>
+              选择天琴或
+              LISA，拖动画面环绕，滚轮或双指捏合缩放，右键拖动平移。键盘聚焦场景后，方向键环绕，加减键缩放，Home
+              复位。点选带编号的卫星可进入特写。打开「分解结构」可看到光学平台和内部检验质量。
+            </p>
+            <div class="shortcut-grid" aria-label="键盘快捷键">
+              <span><kbd class="keycap">1</kbd>–<kbd class="keycap">4</kbd> 切换视角</span>
+              <span><kbd class="keycap">Space</kbd> 播放 / 暂停事件</span>
+              <span><kbd class="keycap">R</kbd> 复位相机视角</span>
+              <span><kbd class="keycap">L</kbd> 打开场景图层</span>
+              <span><kbd class="keycap">E</kbd> 航天器分解结构</span>
+              <span><kbd class="keycap">G</kbd> 打开静态图集</span>
+            </div>
+          </div>
+        </details>
+        <details class="guide-topic">
+          <summary>波源与偏振<i data-icon="chevron"></i></summary>
+          <div class="topic-content">
+            <p>
+              「波源」将双星轨道相位与引力波相位关联，两颗星每绕行一次，引力波振荡两次。黑洞周围的光环用于识别轮廓。窄带波包视角用放大的检验粒子位移展示横向偏振。
+            </p>
+          </div>
+        </details>
+        <details class="guide-topic">
+          <summary>轨道时间与源时间<i data-icon="chevron"></i></summary>
+          <div class="topic-content">
+            <p>
+              「推进轨道」演示卫星绕行，1× 对应约 120
+              秒转完一个名义轨道周期。「播放事件」把整段源时间压缩为 18
+              秒。拖动波形可逐时刻察看，青色差分曲线取当前轨道时刻的编队朝向。瞬时读数将两臂的差分应变乘以名义臂长，并换算成皮米（1
+              pm = 10⁻¹² m）。
+            </p>
+          </div>
+        </details>
+        <details class="guide-topic">
+          <summary>距离与尺度<i data-icon="chevron"></i></summary>
+          <div class="topic-content">
+            <p>
+              天琴以地心 10 万公里为名义半径，编队面法向指向 J0806。LISA 质心绕日运行，尾随地球约
+              20°，三角形相对黄道倾斜 60°，一年翻滚一周。日心全景的展示比例将编队相对质心的偏移放大
+              16 倍。「距离等比」恢复天体半径、轨道和编队的相对尺度，卫星保留识别标记。
+            </p>
+          </div>
+        </details>
+        <details class="guide-topic">
+          <summary>从引力波到激光读数<i data-icon="chevron"></i></summary>
+          <div class="topic-content">
+            <p>
+              金色平行波面表示远方引力波入射。近红外激光在画面中着青色，光点表示链路方向。橙线是入射的加偏振应变，青线是所选卫星两臂分数长度变化之差。颜色、波面间距与动画速度用于展示。
+            </p>
+            <p class="formula">ΔL/L ≈ ½ nᵢ hᵢⱼ nⱼ</p>
+            <p>
+              曲线采用理想等臂、长波极限的投影近似。双黑洞啁啾和窄带波包是参数化合成信号。双白矮星采用
+              J0806 的 6.22
+              mHz。波形未引入飞行噪声、有限臂传递函数和时间延迟干涉处理。卫星外形为教学概念模型。
+            </p>
+          </div>
+        </details>
+        <details class="guide-topic">
+          <summary>任务与影像来源<i data-icon="chevron"></i></summary>
+          <div class="topic-content">
+            <p class="references">
+              <a href="https://arxiv.org/abs/1803.03368" target="_blank" rel="noreferrer"
+                ><span>天琴轨道与探测响应 · Hu 等</span><i data-icon="external"></i
+              ></a>
+              <a href="https://science.nasa.gov/mission/lisa/" target="_blank" rel="noreferrer"
+                ><span>LISA 任务 · NASA</span><i data-icon="external"></i
+              ></a>
+              <a href="https://arxiv.org/abs/gr-qc/0209011" target="_blank" rel="noreferrer"
+                ><span>LISA 响应与轨道模型 · Cornish &amp; Rubbo</span><i data-icon="external"></i
+              ></a>
+              <a
+                href="https://science.nasa.gov/earth/earth-observatory/the-blue-marble-true-color-global-imagery-at-1km-resolution/"
+                target="_blank"
+                rel="noreferrer"
+                ><span>地球影像 · NASA/GSFC，R. Stöckli 与 R. Simmon</span><i data-icon="external"></i
+              ></a>
+            </p>
+          </div>
+        </details>
+      </div>
+    </dialog>
+
+    <dialog id="gallery" aria-labelledby="gallery-title">
+      <div class="dialog-heading">
+        <div>
+          <h2 id="gallery-title">静态图集</h2>
+          <p>9 幅离线展图 · 2560 × 1440 PNG</p>
+        </div>
+        <button class="icon-btn" data-close aria-label="关闭图集"><i data-icon="close"></i></button>
+      </div>
+      <div class="gallery-grid" id="gallery-grid"></div>
+      <figure id="gallery-detail" hidden>
+        <div class="frame-stage">
+          <img id="frame-image" alt="" />
+        </div>
+        <figcaption>
+          <div class="frame-meta">
+            <small id="frame-count"></small>
+            <strong id="frame-title"></strong>
+          </div>
+          <div class="frame-tools">
+            <span class="frame-hint">← / → 翻页 · Esc 返回</span>
+            <button id="frame-back" class="quiet" title="返回图集 (Esc)">
+              <i data-icon="gallery"></i><span>图集</span>
+            </button>
+            <button id="frame-prev" class="icon-btn" aria-label="上一幅" title="上一幅 (←)">
+              <i data-icon="previous"></i>
+            </button>
+            <button id="frame-next" class="icon-btn" aria-label="下一幅" title="下一幅 (→)">
+              <i data-icon="next"></i>
+            </button>
+            <a id="frame-original" class="secondary" target="_blank" rel="noopener">
+              <span>打开原图</span><i data-icon="external"></i>
+            </a>
+          </div>
+        </figcaption>
+      </figure>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite">
+      <i data-icon="check"></i><span id="toast-text"></span>
+    </div>
+    <script type="module" src="./js/app.js?v=2"></script>
+  </body>
+</html>

@@ -1,0 +1,14 @@
+地球昼面纹理
+NASA 戈达德航天飞行中心，Blue Marble（2002）。
+Reto Stöckli 制作陆地、浅水和云层影像。Robert Simmon 处理海色并完成影像合成。
+Terra 卫星的 MODIS 数据与其他地球观测资料共同构成这幅全球影像，陆地与云层的取样日期不同。
+
+原图为 2048 × 1024 像素的全球经纬度 JPEG。本仓库直接使用原始像素，仅更改了文件名。
+原图下载
+https://assets.science.nasa.gov/content/dam/science/esd/eo/content-feature/bluemarble/images/land_ocean_ice_cloud_2048.jpg
+
+NASA 作品说明与署名
+https://science.nasa.gov/earth/earth-observatory/the-blue-marble-true-color-global-imagery-at-1km-resolution/
+
+NASA Earth Science 允许再利用其公开影像，并要求注明来源。该素材的具体使用说明见
+https://science.nasa.gov/earth/faq/

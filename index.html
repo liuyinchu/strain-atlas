@@ -17,7 +17,7 @@
       type="font/woff2"
       crossorigin
     />
-    <link rel="stylesheet" href="./style.css?v=2" />
+    <link rel="stylesheet" href="./style.css?v=3" />
     <script type="importmap">
       { "imports": { "three": "./vendor/three.module.min.js" } }
     </script>
@@ -88,7 +88,7 @@
                 </svg>
                 <span class="option-text">
                   <strong>天琴计划</strong>
-                  <small>地心轨道 · 10⁵ km</small>
+                  <small>地心轨道 · 10<sup>5</sup> km</small>
                 </span>
                 <b class="radio-mark" aria-hidden="true"></b>
               </button>
@@ -250,14 +250,14 @@
                 </div>
                 <div>
                   <dt><i class="chan-dot chan-plus" aria-hidden="true"></i>加偏振 h₊</dt>
-                  <dd id="source-plus"></dd>
+                  <dd id="source-plus"><span></span> ×10<sup>−21</sup></dd>
                 </div>
                 <div>
                   <dt><i class="chan-dot chan-cross" aria-hidden="true"></i>叉偏振 h×</dt>
-                  <dd id="source-cross"></dd>
+                  <dd id="source-cross"><span></span> ×10<sup>−21</sup></dd>
                 </div>
               </dl>
-              <button class="outline source-play" id="source-play" aria-pressed="false">
+              <button class="source-play event-play" id="source-play" aria-pressed="false">
                 <i data-icon="play"></i><span>播放事件</span>
               </button>
             </section>
@@ -480,7 +480,11 @@
                   value="0"
                   aria-label="引力波事件时间"
                 />
-                <div class="trace-tip" id="trace-tip" hidden aria-hidden="true"></div>
+                <div class="trace-tip" id="trace-tip" hidden aria-hidden="true">
+                  <time id="trace-time"></time>
+                  <span class="sample-row"><i class="chan-dot chan-plus"></i>h₊ <b id="trace-plus"></b></span>
+                  <span class="sample-row"><i class="chan-dot chan-diff"></i>ΔL <b id="trace-pm"></b></span>
+                </div>
               </div>
               <div class="graph-footer">
                 <div class="trace-keys">
@@ -512,7 +516,7 @@
             <kbd class="keycap">R</kbd> 复位
           </span>
           <span class="hint-touch"><i data-icon="touch"></i>单指拖动旋转 · 双指捏合缩放</span>
-          <span>应变单位 10⁻²¹</span>
+          <span>应变单位 10<sup>−21</sup></span>
         </footer>
       </main>
     </div>
@@ -567,7 +571,7 @@
               「推进轨道」演示卫星绕行，1× 对应约 120
               秒转完一个名义轨道周期。「播放事件」把整段源时间压缩为 18
               秒。拖动波形可逐时刻察看，青色差分曲线取当前轨道时刻的编队朝向。瞬时读数将两臂的差分应变乘以名义臂长，并换算成皮米（1
-              pm = 10⁻¹² m）。
+              pm = 10<sup>−12</sup> m）。
             </p>
           </div>
         </details>
@@ -660,6 +664,6 @@
     <div id="toast" class="toast" role="status" aria-live="polite">
       <i data-icon="check"></i><span id="toast-text"></span>
     </div>
-    <script type="module" src="./js/app.js?v=2"></script>
+    <script type="module" src="./js/app.js?v=3"></script>
   </body>
 </html>

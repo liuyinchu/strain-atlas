@@ -6,19 +6,19 @@ import {
   armPatterns,
   polarization,
   waveform,
+  waveKinematics,
   responses,
   eventTypes,
   timeText,
   pairs,
   TAU,
 } from './science.js';
-import { sky, studio, earth, sun, path, circle, glowTexture } from './cosmos.js?v=2';
-import { buildCraft, parts } from './spacecraft.js';
-import { SourceModel } from './sources.js?v=2';
+import { sky, studio, earth, sun, path, circle, glowTexture } from './cosmos.js?v=3';
+import { buildCraft, parts } from './spacecraft.js?v=3';
+import { SourceModel } from './sources.js?v=3';
 
 const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 const worldUp = V(0, 1, 0),
-  zAxis = V(0, 0, 1),
   glow = glowTexture();
 const viewNames = {
   formation: '编队视图',
@@ -51,12 +51,13 @@ function makeArm() {
     root.add(mesh);
     return mesh;
   };
-  const core = tube(0.012, 0x93f2d9, 0.85),
-    halo = tube(0.04, 0x40d5ad, 0.12);
+  const core = tube(0.0105, 0x94e2d5, 0.92),
+    halo = tube(0.048, 0x94e2d5, 0.095);
   const photons = [0, 1].map(() => {
     const sprite = new T.Sprite(
       new T.SpriteMaterial({
         map: glow,
+        toneMapped: false,
         color: 0xc2fff0,
         transparent: true,
         opacity: 0.96,
@@ -71,21 +72,118 @@ function makeArm() {
 }
 function makeWaves() {
   const root = new T.Group();
+  const shared = {
+    bodyCenter: { value: V() },
+    bodyRadius: { value: 0 },
+    strain: { value: new T.Vector2() },
+    envelope: { value: 0 },
+    waveColor: { value: new T.Color() },
+  };
+  const plane = new T.PlaneGeometry(18, 18);
   for (let i = 0; i < 3; i++) {
-    const mat = new T.ShaderMaterial({
+    const material = new T.ShaderMaterial({
       transparent: true,
       depthWrite: false,
       side: T.DoubleSide,
+      forceSinglePass: true,
       blending: T.AdditiveBlending,
-      uniforms: { strength: { value: 0 } },
-      vertexShader:
-        'varying vec2 xy;void main(){xy=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader: `varying vec2 xy;uniform float strength;void main(){float r=length(xy);float edge=1.-smoothstep(.58,1.,r);vec2 cells=abs(fract(xy*9.+.5)-.5)/max(fwidth(xy*9.),vec2(.0001));float grid=1.-min(min(cells.x,cells.y),1.);float ring=1.-smoothstep(.005,.02,abs(r-.70));float a=(.034+.19*grid+.26*ring)*edge*strength;gl_FragColor=vec4(.95,.61,.29,a);}`,
+      toneMapped: false,
+      uniforms: { ...shared, strength: { value: 0 } },
+      vertexShader: `
+        varying vec2 xy;
+        varying vec3 worldPoint;
+        void main() {
+          xy = uv * 2. - 1.;
+          vec4 wp = modelMatrix * vec4(position, 1.);
+          worldPoint = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 bodyCenter, waveColor;
+        uniform float strength, bodyRadius, envelope;
+        uniform vec2 strain;
+        varying vec2 xy;
+        varying vec3 worldPoint;
+        void main() {
+          // The local axes follow the wave's two polarization basis vectors.
+          mat2 h = mat2(strain.x, strain.y, strain.y, -strain.x);
+          vec2 p = xy - .20 * (h * xy);
+          float r = length(p);
+          float edge = 1. - smoothstep(.56, .98, length(xy));
+          float gap = distance(bodyCenter, worldPoint) - bodyRadius;
+          float clearance = max(.04, .22 * bodyRadius);
+          float mask = bodyRadius > 0. ? smoothstep(.0, clearance, gap) : 1.;
+          float period = r * 6.3;
+          float delta = abs(fract(period + .5) - .5);
+          float fw = max(.006, fwidth(period));
+          float narrow = 1. - smoothstep(.004, .009 + fw, delta);
+          float broad = exp(-delta*delta*32.);
+          float lobes = dot(xy, h * xy) / max(.0001, dot(xy,xy));
+          float crosshair = min(abs(p.x),abs(p.y));
+          float axis = 1. - smoothstep(.0, max(.001, fwidth(crosshair)), crosshair);
+          float glow = (.018 + .075 * broad + .32 * narrow + .084 * axis) * (1. + .42 * lobes);
+          float alpha = glow * edge * mask * strength * (.38 + .72 * envelope);
+          gl_FragColor = vec4(waveColor, alpha);
+          #include <colorspace_fragment>
+        }
+      `,
     });
-    root.add(new T.Mesh(new T.PlaneGeometry(18, 18), mat));
+    root.add(new T.Mesh(plane, material));
   }
-  return root;
+  return { root, uniforms: shared, basis: new T.Matrix4() };
 }
+
+function referenceDial() {
+  const dial = new T.Group();
+  dial.position.y = -.84;
+  for (const radius of [1.7, 2.5, 3.3]) {
+    dial.add(path(circle(radius), 0x7886aa, radius === 2.5 ? .52 : .31, radius === 1.7 ? .065 : 0));
+  }
+  const ticks = [];
+  for (let i = 0; i < 72; i++) {
+    const theta = TAU * i / 72;
+    const inner = i % 12 === 0 ? 2.94 : i % 6 === 0 ? 3.11 : 3.24;
+    for (const r of [inner, 3.3]) ticks.push(V(r * Math.cos(theta), 0, r * Math.sin(theta)));
+    if (i % 12 === 0) {
+      for (const r of [1.72, 2.55]) ticks.push(V(r * Math.cos(theta), 0, r * Math.sin(theta)));
+    }
+  }
+  ticks.push(V(-.34,0,0), V(.34,0,0), V(0,0,-.34), V(0,0,.34));
+  dial.add(new T.LineSegments(
+    new T.BufferGeometry().setFromPoints(ticks),
+    new T.LineBasicMaterial({color: 0x92a4cb, opacity: .52, transparent: true, toneMapped: false, depthWrite: false})
+  ));
+  return dial;
+}
+
+function trailingSector() {
+  const geometry = new T.RingGeometry(1.05, 6.45, 36, 6, 0, Math.PI / 9);
+  const material = new T.ShaderMaterial({
+    transparent: true,
+    toneMapped: false,
+    side: T.DoubleSide,
+    forceSinglePass: true,
+    depthWrite: false,
+    uniforms: { opacity: { value: .045 } },
+    vertexShader: `
+      varying float falloff;
+      void main() {
+        falloff = smoothstep(1., 2.5, length(position)) * (1. - .7 * smoothstep(3., 6.45, length(position)));
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+      }
+    `,
+    fragmentShader: `
+      varying float falloff;
+      uniform float opacity;
+      void main() { gl_FragColor = vec4(1., .72, .52, opacity * falloff); }
+    `,
+  });
+  const sector = new T.Mesh(geometry, material);
+  sector.rotation.x = -Math.PI / 2;
+  return sector;
+}
+
 export class Observatory {
   constructor(container, labels, state, onPick) {
     this.container = container;
@@ -97,7 +195,9 @@ export class Observatory {
       powerPreference: 'high-performance',
     });
     this.renderer.outputColorSpace = T.SRGBColorSpace;
-    this.renderer.setClearColor(0x0b0b14);
+    this.renderer.toneMapping = T.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.setClearColor(0x090a12);
     this.renderer.domElement.tabIndex = 0;
     this.renderer.domElement.setAttribute(
       'aria-label',
@@ -174,22 +274,16 @@ export class Observatory {
         0.88
       )
     );
-    this.floor = new T.Group();
-    for (const r of [1.7, 2.5, 3.3])
-      this.floor.add(
-        path(
-          circle(r).map((p) => p.setY(-0.77)),
-          0x546674,
-          0.24,
-          r === 2.5 ? 0.07 : 0
-        )
-      );
+    this.trailAngle.add(trailingSector());
+    this.floor = referenceDial();
     this.scene.add(this.floor);
     this.arms = pairs.map(makeArm);
     this.arms.forEach((v) => this.scene.add(v.root));
     this.waves = makeWaves();
+    this.stretched = new T.Color(state.colors.diff);
+    this.compressed = new T.Color(state.colors.negative);
     this.sources = new SourceModel();
-    this.scene.add(this.waves, this.sources.root);
+    this.scene.add(this.waves.root, this.sources.root);
     this.low = {};
     this.high = {};
     for (const id of Object.keys(missions)) {
@@ -211,7 +305,7 @@ export class Observatory {
     this.observer.observe(container);
     this.hud = Array.from(
       container.parentElement.querySelectorAll(
-        '.mission-heading,.scene-tools,.view-tabs,.stage-key,.scale-control'
+        '.mission-heading,.scene-tools,.view-tabs,.stage-key,.scale-control,#layer-pop'
       )
     );
     this.hudDirty = true;
@@ -219,6 +313,9 @@ export class Observatory {
       this.hudDirty = true;
     });
     for (const control of this.hud) this.hudObserver.observe(control);
+    const layers = container.querySelector('#layer-pop');
+    this.menuObserver = new MutationObserver(() => { this.hudDirty = true; });
+    this.menuObserver.observe(layers, { attributes: true, attributeFilter: ['hidden'] });
     const canvas = this.renderer.domElement;
     const pointers = new Set();
     let down = null;
@@ -272,8 +369,8 @@ export class Observatory {
     if (view === 'craft') return Math.max(6.9, 7.5 / aspect);
     if (view === 'source') return Math.max(13.2, 17.2 / aspect);
     if (view === 'orbit' && mission === 'lisa') return Math.max(19.3, 25.0 / aspect);
-    if (view === 'formation' && mission === 'lisa') return Math.max(18.9, 23.8 / aspect);
-    return Math.max(view === 'orbit' ? 19.0 : 16.4, (view === 'orbit' ? 25.7 : 23.1) / aspect);
+    if (view === 'formation' && mission === 'lisa') return Math.max(19.5, 24.3 / aspect);
+    return Math.max(view === 'orbit' ? 20.4 : 17.55, (view === 'orbit' ? 26.3 : 23.1) / aspect);
   }
   resize() {
     const box = this.container.getBoundingClientRect(),
@@ -383,7 +480,7 @@ export class Observatory {
     this.controls.enableDamping = false;
     this.controls.update();
     this.controls.reset();
-    this.controls.enableDamping = true;
+    this.controls.enableDamping = !s.reduced;
     this.controls.target.set(0, 0, 0);
     if (s.view === 'craft') {
       dir = V(3.65, 2.52, 4.7);
@@ -432,6 +529,8 @@ export class Observatory {
     const s = this.state,
       craft = s.view === 'craft',
       source = s.view === 'source';
+    this.hoverKey = null;
+    this.renderer.domElement.dataset.hotspot = 'false';
     this.sources.root.visible = source;
     for (const id of Object.keys(missions)) {
       this.high[id].root.visible = craft && s.mission === id;
@@ -467,6 +566,7 @@ export class Observatory {
               color: c,
               transparent: true,
               opacity: o * 0.78,
+              toneMapped: false,
               depthWrite: false,
             })
           )
@@ -489,18 +589,29 @@ export class Observatory {
         0,
         0.01
       );
-      const tick = [];
+      const fine = [], major = [];
       for (let k = 0; k < 108; k++) {
-        const major = k % 9 === 0;
-        tick.push(
-          point((k * TAU) / 108, 6.45),
-          point((k * TAU) / 108, 6.45 + (major ? 0.16 : 0.06))
-        );
+        const theta = (k * TAU) / 108;
+        if (k % 9) {
+          fine.push(point(theta, 6.45), point(theta, 6.52));
+          continue;
+        }
+        // Use physical width for the major ticks, since WebGL lineWidth is often fixed at 1 px.
+        const start = point(theta, 6.43), end = point(theta, 6.64);
+        const offset = point(theta + Math.PI / 2, .014);
+        const a = start.clone().sub(offset), b = start.add(offset);
+        const c = end.clone().sub(offset), d = end.add(offset);
+        major.push(a,b,c, c,b,d);
       }
       this.orbits.add(
         new T.LineSegments(
-          new T.BufferGeometry().setFromPoints(tick),
-          new T.LineBasicMaterial({ color: 0x73909d, transparent: true, opacity: 0.57 })
+          new T.BufferGeometry().setFromPoints(fine),
+          new T.LineBasicMaterial({ color: 0x91a3c1, transparent: true, opacity: .53, toneMapped: false })
+        ),
+        new T.Mesh(
+          new T.BufferGeometry().setFromPoints(major),
+          new T.MeshBasicMaterial({color: s.colors.secondary, transparent: true, opacity: .87,
+            depthWrite: false, side: T.DoubleSide, toneMapped: false})
         )
       );
       add(circle(6.45), 0x8294aa, 0.43, 0.11);
@@ -537,7 +648,8 @@ export class Observatory {
       { unit, magnify } = this.systemScale();
     this.ep = ep;
     this.patterns = armPatterns(ep.local, polarization(s.event));
-    this.currentResponses = responses(this.patterns, waveform(s.event, s.progress));
+    this.strain = waveform(s.event, s.progress);
+    this.currentResponses = responses(this.patterns, this.strain);
     this.center = global ? ep.center.clone().multiplyScalar(unit) : V();
     for (let i = 0; i < 3; i++)
       this.positions[i]
@@ -585,17 +697,18 @@ export class Observatory {
         obj.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(right, normal, f));
       }
   }
-  frame(dt, clock) {
+  frame(dt, clock, capturing = false) {
     if (!this.width) return;
     this.lastClock = clock;
     const s = this.state,
       craft = s.view === 'craft',
       global = s.view === 'orbit' && s.mission === 'lisa';
     this.updatePositions();
+    if (global && !s.reduced) this.sun.userData.time.value += dt;
     if (craft) {
       const target = s.explode ? 1 : 0;
-      this.exploded = s.reduced ? target : T.MathUtils.damp(this.exploded, target, 8, dt);
-      this.high[s.mission].explode(this.exploded);
+      this.exploded = s.reduced || capturing ? target : T.MathUtils.damp(this.exploded, target, 8, dt);
+      this.high[s.mission].update(this.exploded, s, capturing ? null : this.hoverKey, dt);
     }
     const shrink = global ? (s.equal ? 0.035 : 0.67) : 1;
     pairs.forEach(([a, b], i) => {
@@ -614,26 +727,34 @@ export class Observatory {
         obj.scale.set(shrink, len, shrink);
       }
       const value = s.activeEvent ? this.currentResponses[i] : 0;
-      arm.core.material.color.set(value < -0.12 ? 0xabbff7 : 0x94f6dc);
-      arm.halo.material.opacity = 0.105 + Math.abs(value) * 0.28;
+      const compression = T.MathUtils.smoothstep(-value, 0, .30);
+      arm.core.material.color.lerpColors(this.stretched, this.compressed, compression);
+      arm.halo.material.color.copy(arm.core.material.color);
+      arm.halo.material.opacity = .085 + Math.abs(value) * .25;
       arm.photons.forEach((p, k) => {
         const t = (clock * (s.reduced ? 0 : 0.16) + i * 0.317 + k * 0.36) % 1;
         p.position.copy(start).lerp(end, k ? 1 - t : t);
-        p.scale.setScalar((k ? 0.185 : 0.285) * shrink);
+        p.scale.setScalar((k ? .21 : .32) * shrink);
       });
     });
-    this.waves.visible = s.activeEvent && s.layers.waves && !craft && s.view !== 'source';
-    if (this.waves.visible) {
-      const pol = polarization(s.event),
-        travel = pol.travel,
-        scale = global ? (s.equal ? 0.012 : 0.17) : 1;
-      this.waves.quaternion.setFromUnitVectors(zAxis, travel);
-      this.waves.position.copy(this.center);
-      this.waves.scale.setScalar(scale);
-      this.waves.children.forEach((w, i) => {
+    const { root, uniforms, basis } = this.waves;
+    root.visible = s.activeEvent && s.layers.waves && !craft && s.view !== 'source';
+    if (root.visible) {
+      const pol = polarization(s.event);
+      const scale = global ? (s.equal ? .012 : .17) : 1;
+      root.quaternion.setFromRotationMatrix(basis.makeBasis(pol.p, pol.q, pol.travel));
+      root.position.copy(this.center);
+      root.scale.setScalar(scale);
+      uniforms.strain.value.set(...this.strain);
+      uniforms.waveColor.value.set(s.colors.plus);
+      uniforms.envelope.value = waveKinematics(s.event, s.progress).amplitude;
+      const body = global ? this.sun : this.earth.root;
+      uniforms.bodyCenter.value.copy(body.position);
+      uniforms.bodyRadius.value = body.visible ? body.scale.x * 1.04 : 0;
+      root.children.forEach((wave, i) => {
         const t = (s.progress * 3.15 + i / 3) % 1;
-        w.position.z = -10 + 20 * t;
-        w.material.uniforms.strength.value = Math.sin(Math.PI * t) ** 0.65;
+        wave.position.z = -10 + 20 * t;
+        wave.material.uniforms.strength.value = Math.sin(Math.PI * t) ** .65;
       });
     }
     this.advanceCamera();
@@ -655,15 +776,24 @@ export class Observatory {
   reservedAreas() {
     if (this.hudDirty) {
       const base = this.container.getBoundingClientRect();
-      this.hudRects = this.hud
-        .map((node) => node.getBoundingClientRect())
-        .filter((rect) => rect.width && rect.height)
-        .map((rect) => ({
-          x: rect.left - base.left - 4,
-          y: rect.top - base.top - 4,
-          w: rect.width + 8,
-          h: rect.height + 8,
-        }));
+      this.hudRects = [];
+      for (const node of this.hud) {
+        if (node.hidden) continue;
+        const rect = node.getBoundingClientRect();
+        if (!rect.width || !rect.height) continue;
+        const menu = node.id === 'layer-pop';
+        // Reserve the full popover even while its transform is animating.
+        const pad = menu ? 12 : 5;
+        const width = menu ? node.offsetWidth : rect.width;
+        const height = menu ? node.offsetHeight : rect.height;
+        this.hudRects.push({
+          x: rect.right - base.left - width - pad,
+          y: rect.top - base.top - pad,
+          w: width + 2 * pad,
+          h: height + 2 * pad,
+          menu,
+        });
+      }
       this.hudDirty = false;
     }
     return this.hudRects;
@@ -671,104 +801,141 @@ export class Observatory {
   annotate(ctx, w, h, k = 1, hit = false) {
     const s = this.state;
     if (hit) this.screenPoints = [];
-    const reserved = hit ? [...this.reservedAreas()] : [];
-    const place = (x, y, width, height) => {
+    const reserved = hit ? [...this.reservedAreas()] : [
+      { x: 0, y: 0, w: 945, h: 190 },
+      { x: 0, y: h - 105, w, h: 105 },
+    ];
+    if (!hit && s.activeEvent) reserved.push({ x: w - 660, y: 0, w: 660, h: 195 });
+    const menu = reserved.find(rect => rect.menu);
+    const overlap = (p, r) =>
+      Math.max(0, Math.min(p.x + p.w, r.x + r.w) - Math.max(p.x, r.x)) *
+      Math.max(0, Math.min(p.y + p.h, r.y + r.h) - Math.max(p.y, r.y));
+    const place = (x, y, width, height, anchor) => {
       const bounded = (xx, yy) => ({
-        x: T.MathUtils.clamp(xx, 3 * k, Math.max(3 * k, w - width - 3 * k)),
-        y: T.MathUtils.clamp(yy, 3 * k, Math.max(3 * k, h - height - 3 * k)),
-        w: width,
-        h: height,
+        x: T.MathUtils.clamp(xx, 5 * k, w - width - 5 * k),
+        y: T.MathUtils.clamp(yy, 5 * k, h - height - 5 * k),
+        w: width, h: height,
       });
-      const overlap = (p, r) =>
-        Math.max(0, Math.min(p.x + p.w, r.x + r.w) - Math.max(p.x, r.x)) *
-        Math.max(0, Math.min(p.y + p.h, r.y + r.h) - Math.max(p.y, r.y));
-      const first = bounded(x, y),
-        collisions = reserved.filter((r) => overlap(first, r) > 0);
-      let best = first;
-      if (collisions.length) {
-        const candidates = [first];
-        for (const r of collisions)
-          candidates.push(
-            bounded(x, r.y - height - 3 * k),
-            bounded(x, r.y + r.h + 3 * k),
-            bounded(r.x - width - 3 * k, y),
-            bounded(r.x + r.w + 3 * k, y)
-          );
-        let minimum = Infinity;
-        for (const p of candidates) {
-          const score =
-            reserved.reduce((sum, r) => sum + overlap(p, r), 0) * 20 + Math.hypot(p.x - x, p.y - y);
-          if (score < minimum) {
-            best = p;
-            minimum = score;
-          }
-        }
+      const first = bounded(x, y);
+      const candidates = [first];
+      if (anchor) {
+        const side = x < anchor.x ? 1 : -1;
+        const mirror = anchor.x + side * (width / 2 + 22 * k) - width / 2;
+        candidates.push(bounded(mirror, y), bounded(x, 2 * anchor.y - y - height));
       }
-      reserved.push(best);
+      for (const r of reserved) {
+        if (!overlap(first, r)) continue;
+        candidates.push(
+          bounded(x, r.y - height - 4 * k), bounded(x, r.y + r.h + 4 * k),
+          bounded(r.x - width - 4 * k, y), bounded(r.x + r.w + 4 * k, y)
+        );
+      }
+      let best = first, minimum = Infinity;
+      for (const p of candidates) {
+        const collision = reserved.reduce((sum,r) => sum + overlap(p,r), 0);
+        const coversAnchor = anchor && anchor.x >= p.x - 6*k && anchor.x <= p.x+p.w + 6*k &&
+          anchor.y >= p.y-6*k && anchor.y <= p.y+p.h + 6*k;
+        const score = 50 * collision + (coversAnchor ? 150*k : 0) + Math.hypot(p.x-x,p.y-y);
+        if (score < minimum) { best = p; minimum = score; }
+      }
+      reserved.push({ x:best.x-2*k, y:best.y-2*k, w:width+4*k, h:height+4*k });
       return best;
     };
     const font = (px) =>
       '500 ' + px * k + 'px ui-monospace, "SF Mono", Menlo, "PingFang SC", monospace';
-    const mark = (pos, txt, color, ox, oy, key, subtle = false) => {
+    const mark = (pos, txt, color, ox, oy, key) => {
       if (!pos) return;
-      ctx.font = font(subtle ? 10 : 11);
-      const hasDot = !!key;
-      const padLeft = (hasDot ? 15 : 7) * k;
-      const padRight = 7 * k;
-      const tw = ctx.measureText(txt).width;
-      const boxW = tw + padLeft + padRight;
-      const boxH = 21 * k;
-      const label = place(pos.x + ox * k, pos.y + (oy - 10.5) * k, boxW, boxH);
-      const x = label.x,
-        boxY = label.y,
-        y = boxY + boxH * 0.5;
-      const startX = T.MathUtils.clamp(pos.x, x, x + label.w),
-        startY = T.MathUtils.clamp(pos.y, boxY, boxY + label.h);
+      const interactive = Boolean(key);
+      const hot = hit && interactive && key === this.hoverKey;
+      const selected = s.view === 'craft' && key === s.part;
+      const ink = selected || hot ? s.colors.accent : color;
+      const small = hit && w < 560;
+      ctx.font = font((interactive ? 11.5 : 10.5) - (small ? .6 : 0));
+      const width = ctx.measureText(txt).width + (interactive ? 23 : 13) * k;
+      const height = (interactive ? 22 : 19) * k;
+      const preferLeft = ox < 0;
+      const x0 = pos.x + ox * k - (preferLeft ? width : 0);
+      const label = place(x0, pos.y + oy * k - height * .5, width, height, pos);
+      const left = label.x + width * .5 < pos.x;
+      const x = left ? label.x + width : label.x;
+      const y = label.y + height * .5;
+      const obscured = menu && (overlap(label,menu) ||
+        (pos.x >= menu.x && pos.x <= menu.x+menu.w && pos.y >= menu.y && pos.y <= menu.y+menu.h));
+      const alpha = obscured ? .18 : 1;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = (interactive ? .95 : .8) * k;
+      ctx.globalAlpha = alpha * (hot ? .95 : interactive ? .66 : .54);
+      if (!interactive) ctx.setLineDash([2 * k, 3 * k]);
       ctx.beginPath();
       ctx.moveTo(pos.x, pos.y);
-      ctx.lineTo(startX, startY);
-      ctx.strokeStyle = color;
-      ctx.globalAlpha = 0.52;
-      ctx.lineWidth = 0.85 * k;
+      if (Math.abs(x - pos.x) > 12 * k) {
+        ctx.lineTo(x + (left ? 8 : -8) * k, y);
+        ctx.lineTo(x, y);
+      } else {
+        ctx.lineTo(T.MathUtils.clamp(pos.x, label.x + 4*k, label.x + width - 4*k),
+          pos.y < y ? label.y : label.y + height);
+      }
       ctx.stroke();
-      ctx.globalAlpha = 0.82;
-      ctx.fillStyle = color;
+      ctx.setLineDash([]);
+      ctx.fillStyle = ink;
+      ctx.globalAlpha = alpha;
       ctx.beginPath();
-      ctx.arc(pos.x, pos.y, 1.8 * k, 0, TAU);
+      ctx.arc(pos.x, pos.y, (interactive ? 1.9 : 1.15) * k, 0, TAU);
       ctx.fill();
-      ctx.globalAlpha = 1;
-      const hot = hit && key && key === this.hoverKey;
-      ctx.fillStyle = hot ? 'rgba(49, 50, 68, 0.96)' : 'rgba(24, 24, 37, 0.84)';
-      ctx.beginPath();
-      ctx.roundRect(x, boxY, boxW, boxH, 5 * k);
-      ctx.fill();
-      ctx.lineWidth = k;
-      ctx.strokeStyle = hot ? '#b4befe' : 'rgba(205, 214, 244, 0.14)';
-      ctx.stroke();
-      if (hasDot) {
-        ctx.fillStyle = hot ? '#b4befe' : color;
+      if (interactive) {
+        ctx.globalAlpha = alpha * (hot ? .95 : .64);
         ctx.beginPath();
-        ctx.arc(x + 8 * k, y, 2.2 * k, 0, TAU);
+        ctx.arc(pos.x, pos.y, (hot ? 7 : 5) * k, 0, TAU);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = interactive ? 'rgba(22,23,36,.91)' : 'rgba(17,18,30,.63)';
+      ctx.beginPath();
+      ctx.roundRect(label.x, label.y, width, height, 5 * k);
+      if (hot) {
+        ctx.shadowBlur = 11 * k;
+        ctx.shadowColor = s.colors.accent + '77';
+      }
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = hot ? ink : selected ? ink + 'aa' : 'rgba(205,214,244,.19)';
+      if (interactive) ctx.stroke();
+      if (interactive) {
+        ctx.fillStyle = ink;
+        ctx.beginPath();
+        ctx.arc(label.x + 8*k, y, 2*k, 0, TAU);
         ctx.fill();
       }
-      ctx.fillStyle = hot ? '#cdd6f4' : color;
+      ctx.fillStyle = ink;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(txt, x + padLeft, y + 0.4 * k);
-      if (key && hit) {
-        this.screenPoints.push({ x: x - 3, y: boxY - 4, w: boxW + 6, h: boxH + 8, key });
-        this.screenPoints.push({ x: pos.x - 15, y: pos.y - 15, w: 30, h: 30, key });
+      ctx.fillText(txt, label.x + (interactive ? 15 : 6.5)*k, y + .35*k);
+      ctx.restore();
+      if (interactive && hit && !obscured) {
+        this.screenPoints.push({ x: label.x-3, y: label.y-4, w: width+6, h: height+8, key });
+        this.screenPoints.push({ x: pos.x-15, y: pos.y-15, w: 30, h: 30, key });
       }
     };
     const loc = (v) => this.location(v, w, h);
     ctx.save();
     ctx.lineJoin = 'round';
+    // A moving anchor can cross a control even when the text itself fits.
+    // Intersect each exclusion separately so overlapping controls never punch holes.
+    for (const rect of reserved) {
+      ctx.beginPath();
+      ctx.rect(0, 0, w, h);
+      ctx.rect(rect.x, rect.y, rect.w, rect.h);
+      ctx.clip('evenodd');
+    }
     if (s.view === 'source') {
       if (s.layers.labels)
         this.sources.labels.forEach((label, i) => {
           const pos = loc(label.p);
           if (pos)
-            mark(pos, label.name, label.color, pos.x < w / 2 ? -97 : 36, i === 0 ? -34 : 32, null);
+            mark(pos, label.name, label.color, (pos.x < w / 2 ? -1 : 1) * (s.event === 'packet' ? 27 : 64),
+              i === 0 ? -36 : 36, null);
         });
     } else if (s.view === 'craft') {
       if (s.layers.labels) {
@@ -776,24 +943,17 @@ export class Observatory {
           ordered = Object.keys(parts).filter(
             (key) => s.explode || key !== 'inertial' || s.part === 'inertial'
           );
-        const occupied = [];
-        ordered.forEach((key) => {
+        const center = loc(high.root.position);
+        const spread = T.MathUtils.clamp((w / k) * .13, 54, 150);
+        const vertical = { solar: -29, inertial: -12, optics: -15, propulsion: 38 };
+        for (const key of ordered) {
           const pos = loc(high.anchors[key].getWorldPosition(V()));
-          if (!pos) return;
-          const left = key === 'solar' || key === 'inertial';
-          let oy = key === 'solar' ? -26 : key === 'optics' ? 10 : key === 'propulsion' ? 37 : -8;
-          for (const other of occupied)
-            if (other.left === left && Math.abs(pos.y + oy * k - other.y) < 22 * k) oy += 28;
-          occupied.push({ left, y: pos.y + oy * k });
-          mark(
-            pos,
-            parts[key].name,
-            key === s.part ? '#f9e2af' : '#bac2de',
-            left ? -111 : 43,
-            oy,
-            key
-          );
-        });
+          if (!pos) continue;
+          const solar = key === 'solar';
+          const sign = (solar ? pos.x < (center?.x ?? w/2) : key === 'inertial') ? -1 : 1;
+          const reach = solar ? 42 : spread;
+          mark(pos, parts[key].name, '#bac2de', sign * reach, vertical[key], key);
+        }
       }
     } else {
       const ps = this.positions.map((p) => {
@@ -830,8 +990,8 @@ export class Observatory {
           mark(
             pt,
             txt,
-            '#94e2d5',
-            left ? -54 : 17,
+            s.colors.diff,
+            left ? -22 : 22,
             global ? [-22, 17, 31][i] : [-24, -23, 25][i],
             key
           );
@@ -848,17 +1008,16 @@ export class Observatory {
               anchor,
               '地球 EARTH',
               '#89b4fa',
-              global ? -72 : -73,
+              global ? -17 : -23,
               global ? -15 : 18,
-              null,
-              true
+              null
             );
           }
         }
         if (global) {
           const sol = loc(V());
-          if (sol) mark(sol, '太阳 SUN', '#f9e2af', 20, 33, null, true);
-          if (compact) mark(loc(this.center), 'LISA 编队', '#94e2d5', 27, 14, 'formation');
+          if (sol) mark(sol, '太阳 SUN', '#f9e2af', 53, 36, null);
+          if (compact) mark(loc(this.center), 'LISA 编队', s.colors.diff, 27, 14, 'formation');
           if (s.layers.orbits) {
             const az = this.trailAngle.rotation.y + Math.PI / 18;
             mark(
@@ -867,8 +1026,7 @@ export class Observatory {
               '#fab387',
               2,
               -16,
-              null,
-              true
+              null
             );
           }
         }
@@ -888,7 +1046,8 @@ export class Observatory {
             const tw = ctx.measureText(label).width;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            const tag = place(best.x - tw / 2 - 7 * k, best.y + 5 * k, tw + 14 * k, 18 * k);
+            const offsetY = best.y < h / 2 ? -23 : 5;
+            const tag = place(best.x - tw / 2 - 7 * k, best.y + offsetY * k, tw + 14 * k, 18 * k);
             ctx.fillStyle = 'rgba(24, 24, 37, 0.86)';
             ctx.beginPath();
             ctx.roundRect(tag.x, tag.y, tag.w, tag.h, 5 * k);
@@ -896,7 +1055,7 @@ export class Observatory {
             ctx.lineWidth = 0.8 * k;
             ctx.strokeStyle = 'rgba(148, 226, 213, 0.28)';
             ctx.stroke();
-            ctx.fillStyle = '#94e2d5';
+            ctx.fillStyle = s.colors.diff;
             ctx.fillText(label, tag.x + tag.w / 2, tag.y + tag.h / 2 + 0.3 * k);
           }
         }
@@ -914,9 +1073,10 @@ export class Observatory {
     ctx.clearRect(0, 0, this.width, this.height);
     this.annotate(ctx, this.width, this.height, 1, true);
   }
-  async capture(graph) {
+  async capture(renderWaveform) {
     this.finishMotion();
-    this.frame(0, this.lastClock || 0);
+    // Keep transient pointer emphasis out of the poster.
+    this.frame(0, this.lastClock || 0, true);
     const s = this.state,
       w = 2560,
       h = 1440,
@@ -950,7 +1110,7 @@ export class Observatory {
       grad.addColorStop(1, 'rgba(17, 17, 27, 0)');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, 260);
-      ctx.fillStyle = s.mission === 'lisa' ? '#fab387' : '#b4befe';
+      ctx.fillStyle = s.colors.accent;
       ctx.font = '600 24px ui-monospace, Menlo, monospace';
       ctx.fillText('STRAIN ATLAS  /  ' + m.en, 75, 76);
       ctx.fillStyle = '#cdd6f4';
@@ -985,9 +1145,9 @@ export class Observatory {
           eventTypes[s.event].name +
           ' ' +
           timeText(s.progress * eventTypes[s.event].duration);
-      if (s.activeEvent && graph) {
-        const gw = 528,
-          gh = 85,
+      if (s.activeEvent && renderWaveform) {
+        const gw = 540,
+          gh = 92,
           gx = w - gw - 64,
           gy = 53;
         ctx.fillStyle = 'rgba(24, 24, 37, 0.92)';
@@ -999,11 +1159,12 @@ export class Observatory {
         ctx.stroke();
         ctx.textAlign = 'left';
         ctx.font = '500 18px Inter, "PingFang SC", sans-serif';
-        ctx.fillStyle = '#fab387';
+        ctx.fillStyle = s.colors.plus;
         ctx.fillText('入射 h₊', gx + 5, gy - 8);
-        ctx.fillStyle = '#94e2d5';
+        ctx.fillStyle = s.colors.diff;
         ctx.fillText('两臂差分  ' + m.code + '–0' + (s.sat + 1), gx + 105, gy - 8);
-        ctx.drawImage(graph, gx, gy, gw, gh);
+        const waveformCanvas = renderWaveform(gw, gh);
+        ctx.drawImage(waveformCanvas, gx, gy, gw, gh);
       }
       ctx.font = '500 24px Inter, "PingFang SC", sans-serif';
       ctx.fillStyle = '#bac2de';

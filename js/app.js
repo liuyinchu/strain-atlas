@@ -1,4 +1,5 @@
-import { Observatory, viewNames } from './scene.js?v=2';
+import { renderSignal } from './signal.js?v=3';
+import { Observatory, viewNames } from './scene.js?v=3';
 import {
   missions,
   eventTypes,
@@ -11,7 +12,7 @@ import {
   timeText,
   waveKinematics,
 } from './science.js';
-import { parts } from './spacecraft.js';
+import { parts } from './spacecraft.js?v=3';
 import { icon, icons } from './icons.js?v=2';
 import {
   bindWorkspace,
@@ -52,6 +53,22 @@ const state = {
   layers: { links: true, orbits: true, labels: true, waves: true },
   reduced: motionPreference.matches,
 };
+
+// The DOM, live canvas and poster read the same palette at mission changes.
+function applyMissionPalette() {
+  const root = document.documentElement;
+  root.dataset.mission = state.mission;
+  const css = getComputedStyle(root);
+  const token = name => css.getPropertyValue(name).trim();
+  state.colors = {
+    accent: token('--mission-accent'),
+    secondary: token('--mission-accent-alt'),
+    plus: token('--sig-plus'),
+    cross: token('--sig-cross'),
+    diff: token('--sig-diff'),
+    negative: token('--sig-diff-neg'),
+  };
+}
 
 const captures = [
   ['tianqin', 'formation', '天琴 · 地心编队'],
@@ -129,7 +146,7 @@ function updateInfo() {
     source = s.view === 'source',
     code = m.code + '–0' + (s.sat + 1);
 
-  document.documentElement.dataset.mission = s.mission;
+  if (document.documentElement.dataset.mission !== s.mission) applyMissionPalette();
   document.documentElement.dataset.view = s.view;
 
   setPressed('[data-mission]', s.mission, 'mission');
@@ -238,7 +255,7 @@ function updateInfo() {
   all('#layer-pop input[data-layer]').forEach((el) => {
     el.checked = state.layers[el.dataset.layer];
     el.disabled =
-      (craft && ['links', 'waves'].includes(el.dataset.layer)) ||
+      (craft && el.dataset.layer === 'waves') ||
       (source &&
         (el.dataset.layer === 'links' || (s.event === 'packet' && el.dataset.layer === 'waves')));
     el.parentElement.style.opacity = el.disabled ? '.42' : '';
@@ -259,6 +276,10 @@ function currentDiffAt(u) {
   return { h, diff, pm };
 }
 
+function signed(value) {
+  return (value < 0 ? '−' : '+') + Math.abs(value).toFixed(3);
+}
+
 function updateTimes() {
   $('orbit-time').textContent = 'T + ' + state.days.toFixed(2) + ' d';
   const e = eventTypes[state.event],
@@ -267,8 +288,8 @@ function updateTimes() {
   const { h, diff, pm: rawPm } = currentDiffAt(state.progress);
 
   $('source-f').textContent = (frequency * 1000).toFixed(2) + ' mHz';
-  $('source-plus').textContent = (h[0] >= 0 ? '+' : '') + h[0].toFixed(3) + ' ×10⁻²¹';
-  $('source-cross').textContent = (h[1] >= 0 ? '+' : '') + h[1].toFixed(3) + ' ×10⁻²¹';
+  $('source-plus').firstElementChild.textContent = signed(h[0]);
+  $('source-cross').firstElementChild.textContent = signed(h[1]);
 
   const pm = state.activeEvent ? rawPm : 0;
   $('measurement-value').innerHTML = (pm > 0 ? '+' : '') + pm.toFixed(3) + ' <small>pm</small>';
@@ -283,10 +304,7 @@ function updateTimes() {
     const widthPct = Math.abs(norm) * 50;
     fill.style.left = (norm >= 0 ? 50 : 50 - widthPct) + '%';
     fill.style.width = widthPct.toFixed(1) + '%';
-    fill.style.background =
-      norm >= 0
-        ? 'linear-gradient(90deg, #94e2d5, #89dceb)'
-        : 'linear-gradient(90deg, #b4befe, #74c7ec)';
+    fill.closest('.measurement').dataset.direction = norm < 0 ? 'negative' : 'positive';
   }
 
   $('event-time').textContent = t + ' / ' + timeText(e.duration);
@@ -405,7 +423,10 @@ bindWorkspace(captures, setView, {
 
 motionPreference.addEventListener('change', (e) => {
   state.reduced = e.matches;
-  if (e.matches) lab?.finishMotion();
+  if (lab) {
+    lab.controls.enableDamping = !e.matches;
+    if (e.matches) lab.finishMotion();
+  }
 });
 
 const partIcons = { solar: 'sun', optics: 'optic', inertial: 'cube', propulsion: 'thrust' };
@@ -415,9 +436,16 @@ for (const [id, p] of Object.entries(parts)) {
   b.dataset.part = id;
   b.innerHTML = icon(partIcons[id]) + '<span>' + p.name + '</span>';
   b.addEventListener('click', () => choosePart(id));
+  b.addEventListener('pointerenter', e => {
+    if (lab && e.pointerType === 'mouse') lab.hoverKey = id;
+  });
+  b.addEventListener('pointerleave', () => {
+    if (lab && lab.hoverKey === id) lab.hoverKey = null;
+  });
   $('part-list').append(b);
 }
 optionsForCraft();
+applyMissionPalette();
 
 try {
   lab = new Observatory($('viewport'), $('annotations'), state, pick);
@@ -559,9 +587,8 @@ $('export').addEventListener('click', async () => {
     normalLabel = label.textContent;
   label.textContent = '导出中';
   try {
-    paintSignal();
     const file = captureName();
-    const url = lab ? URL.createObjectURL(await lab.capture(graph)) : './captures/' + file;
+    const url = lab ? URL.createObjectURL(await lab.capture(renderPosterSignal)) : './captures/' + file;
     const a = document.createElement('a');
     a.href = url;
     a.download = file;
@@ -591,29 +618,27 @@ let hoverTime = null;
 const seek = $('seek'),
   tip = $('trace-tip');
 
+function updateSampleReadout(u) {
+  const { h, pm } = currentDiffAt(u);
+  $('trace-time').textContent = timeText(eventTypes[state.event].duration * u);
+  $('trace-plus').textContent = signed(h[0]);
+  $('trace-pm').textContent = signed(pm) + ' pm';
+  tip.dataset.direction = pm < 0 ? 'negative' : 'positive';
+}
+
 function showSample(event) {
   const r = seek.getBoundingClientRect();
   if (!r.width) return;
   const u = event ? clamp((event.clientX - r.left) / r.width, 0, 1) : state.progress;
   hoverTime = u;
-  const { h, pm } = currentDiffAt(u);
-  const hp = h[0];
-  tip.textContent =
-    timeText(eventTypes[state.event].duration * u) +
-    ' · h₊ ' +
-    (hp >= 0 ? '+' : '') +
-    hp.toFixed(3) +
-    ' · ΔL ' +
-    (pm > 0 ? '+' : '') +
-    pm.toFixed(3) +
-    ' pm';
+  updateSampleReadout(u);
   tip.hidden = false;
   const box = seek.parentElement;
-  const hx = 33 + u * r.width;
+  const hx = seek.offsetLeft + u * r.width;
   const tw = tip.offsetWidth;
-  const placeLeft = hx + 10 + tw > box.clientWidth - 6;
-  const targetX = placeLeft ? hx - tw - 10 : hx + 10;
-  tip.style.left = clamp(targetX, 36, Math.max(36, box.clientWidth - tw - 6)) + 'px';
+  const placeLeft = hx + 12 + tw > box.clientWidth - 4;
+  const targetX = placeLeft ? hx - tw - 12 : hx + 12;
+  tip.style.left = clamp(targetX, 4, Math.max(4, box.clientWidth - tw - 4)) + 'px';
   graphDirty = true;
 }
 
@@ -635,211 +660,42 @@ seek.addEventListener('keydown', (e) => {
 });
 seek.addEventListener('blur', leaveSample);
 
-function paintSignal() {
-  const rect = graph.getBoundingClientRect(),
-    w = Math.round(rect.width),
-    h = Math.round(rect.height),
-    pr = Math.min(devicePixelRatio || 1, 2);
-  if (!w || !h) return;
-  if (graph.width !== Math.round(w * pr) || graph.height !== Math.round(h * pr)) {
-    graph.width = Math.round(w * pr);
-    graph.height = Math.round(h * pr);
-  }
-  g.setTransform(pr, 0, 0, pr, 0, 0);
-  g.clearRect(0, 0, w, h);
-
-  const left = 33,
-    right = 11,
-    top = 8,
-    bottom = 17,
-    ww = w - left - right,
-    hh = h - top - bottom,
-    mid = top + hh * 0.5;
-
-  // Y-axis ticks
-  g.font = '500 9.5px ui-monospace, "SF Mono", Menlo, monospace';
-  g.textBaseline = 'middle';
-  g.textAlign = 'right';
-  g.fillStyle = '#7f849c';
-  g.fillText('+1', left - 7, top + 2);
-  g.fillStyle = '#a6adc8';
-  g.fillText('0', left - 7, mid);
-  g.fillStyle = '#7f849c';
-  g.fillText('−1', left - 7, top + hh - 2);
-
-  // Horizontal precision grid
-  g.lineWidth = 0.75;
-  for (let i = 0; i <= 4; i++) {
-    const yy = top + (hh * i) / 4;
-    g.save();
-    if (i === 2) {
-      g.strokeStyle = 'rgba(147, 153, 178, 0.22)';
-      g.setLineDash([3, 3]);
-    } else {
-      g.strokeStyle = 'rgba(205, 214, 244, 0.05)';
-    }
-    g.beginPath();
-    g.moveTo(left, yy);
-    g.lineTo(w - right, yy);
-    g.stroke();
-    g.restore();
-  }
-
-  // Vertical time divisions
-  const e = eventTypes[state.event],
-    divisions = w < 420 ? 4 : 8;
-  for (let i = 0; i <= divisions; i++) {
-    const xx = left + (ww * i) / divisions;
-    g.strokeStyle = 'rgba(205, 214, 244, 0.045)';
-    g.beginPath();
-    g.moveTo(xx, top);
-    g.lineTo(xx, top + hh);
-    g.stroke();
-    if (i % 2 === 0 || divisions === 4) {
-      g.fillStyle = '#7f849c';
-      g.textAlign = i === 0 ? 'left' : i === divisions ? 'right' : 'center';
-      g.fillText(Math.round((e.duration * i) / divisions / 60) + 'm', xx, h - 6);
-    }
-  }
-
-  // Played progress ambient gradient wash
-  const xx = left + ww * state.progress;
-  if (state.progress > 0.002) {
-    const sweep = g.createLinearGradient(left, 0, xx, 0);
-    sweep.addColorStop(0, 'rgba(180, 190, 254, 0.015)');
-    sweep.addColorStop(1, 'rgba(180, 190, 254, 0.11)');
-    g.fillStyle = sweep;
-    g.fillRect(left, top, ww * state.progress, hh);
-  }
-
-  // Compute or retrieve cached waveform series
-  const pat = armPatterns(ephemeris(state.mission, state.days).local, polarization(state.event));
-  const count = Math.min(800, Math.ceil(ww)),
-    key = state.event + '-' + count;
+function signalSample(width) {
+  const { event, mission, days, sat, progress, eventRunning, reduced, colors } = state;
+  const pat = armPatterns(ephemeris(mission, days).local, polarization(event));
+  const previous = (sat + 2) % 3;
+  const count = Math.max(200, Math.min(1600, Math.ceil(width)));
+  const key = event + '-' + count;
   if (cached.key !== key) {
-    cached.series = Array.from({ length: count + 1 }, (_, i) => waveform(state.event, i / count));
+    cached.series = Array.from({ length: count + 1 }, (_, i) => waveform(event, i / count));
     cached.key = key;
   }
-  const next = state.sat,
-    prev = (state.sat + 2) % 3;
-  const a = pat[next][0] - pat[prev][0],
-    b = pat[next][1] - pat[prev][1];
+  return {
+    event, progress, colors, reduced, playing: eventRunning, active: state.activeEvent || progress > 0,
+    a: pat[sat][0] - pat[previous][0], b: pat[sat][1] - pat[previous][1], series: cached.series,
+  };
+}
 
-  const yOf = (val) => mid - hh * 0.45 * val;
-
-  // Soft Stripe-style area fill beneath differential curve
-  g.save();
-  g.beginPath();
-  g.moveTo(left, mid);
-  cached.series.forEach(([p, c], i) => {
-    const px = left + (ww * i) / count;
-    const py = yOf(a * p + b * c);
-    g.lineTo(px, py);
-  });
-  g.lineTo(left + ww, mid);
-  g.closePath();
-  const areaGrad = g.createLinearGradient(0, top, 0, top + hh);
-  areaGrad.addColorStop(0, 'rgba(148, 226, 213, 0.16)');
-  areaGrad.addColorStop(0.5, 'rgba(148, 226, 213, 0.02)');
-  areaGrad.addColorStop(1, 'rgba(148, 226, 213, 0.16)');
-  g.fillStyle = areaGrad;
-  g.fill();
-  g.restore();
-
-  function trace(color, src, glowColor) {
-    g.save();
-    g.beginPath();
-    cached.series.forEach(([p, c], i) => {
-      const yy = yOf(src ? p : a * p + b * c),
-        px = left + (ww * i) / count;
-      if (i === 0) g.moveTo(px, yy);
-      else g.lineTo(px, yy);
-    });
-    g.lineWidth = src ? 1.3 : 1.75;
-    g.lineCap = 'round';
-    g.lineJoin = 'round';
-    g.strokeStyle = color;
-    if (glowColor) {
-      g.shadowColor = glowColor;
-      g.shadowBlur = 6;
-    }
-    g.stroke();
-    g.restore();
+function paintSignal() {
+  const rect = graph.getBoundingClientRect();
+  const w = Math.round(rect.width), h = Math.round(rect.height);
+  if (!w || !h) return;
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  if (graph.width !== Math.round(w * dpr) || graph.height !== Math.round(h * dpr)) {
+    graph.width = Math.round(w * dpr);
+    graph.height = Math.round(h * dpr);
   }
+  if (hoverTime !== null) updateSampleReadout(hoverTime);
+  renderSignal(g, w, h, dpr, signalSample(w), { hover: hoverTime });
+}
 
-  trace('rgba(250, 179, 135, 0.88)', true, null);
-  trace('#94e2d5', false, 'rgba(148, 226, 213, 0.35)');
-
-  // Hover scrub hairline & preview markers
-  if (hoverTime !== null) {
-    const hx = left + hoverTime * ww;
-    const [hp, hc] = waveform(state.event, hoverTime);
-    const hySrc = yOf(hp);
-    const hyDiff = yOf(a * hp + b * hc);
-    g.save();
-    g.strokeStyle = 'rgba(205, 214, 244, 0.36)';
-    g.lineWidth = 1;
-    g.setLineDash([2.5, 3]);
-    g.beginPath();
-    g.moveTo(hx, top);
-    g.lineTo(hx, top + hh);
-    g.stroke();
-    g.setLineDash([]);
-    for (const [cy, stroke] of [
-      [hySrc, '#fab387'],
-      [hyDiff, '#94e2d5'],
-    ]) {
-      g.beginPath();
-      g.arc(hx, cy, 3, 0, Math.PI * 2);
-      g.fillStyle = '#181825';
-      g.fill();
-      g.lineWidth = 1.5;
-      g.strokeStyle = stroke;
-      g.stroke();
-    }
-    g.restore();
-  }
-
-  // Luminous playhead & live curve sample dots
-  const headGrad = g.createLinearGradient(0, top, 0, top + hh);
-  headGrad.addColorStop(0, '#b4befe');
-  headGrad.addColorStop(1, 'rgba(180, 190, 254, 0.45)');
-  g.strokeStyle = headGrad;
-  g.lineWidth = 1.25;
-  g.beginPath();
-  g.moveTo(xx, top);
-  g.lineTo(xx, top + hh + 1);
-  g.stroke();
-
-  g.fillStyle = '#b4befe';
-  g.beginPath();
-  g.moveTo(xx - 3.2, top - 2.5);
-  g.lineTo(xx + 3.2, top - 2.5);
-  g.lineTo(xx, top + 3);
-  g.closePath();
-  g.fill();
-
-  if (state.activeEvent || state.progress > 0) {
-    const [pp, pc] = waveform(state.event, state.progress);
-    const pySrc = yOf(pp);
-    const pyDiff = yOf(a * pp + b * pc);
-    g.save();
-    g.beginPath();
-    g.arc(xx, pySrc, 2.5, 0, Math.PI * 2);
-    g.fillStyle = '#fab387';
-    g.fill();
-
-    g.beginPath();
-    g.arc(xx, pyDiff, 5.5, 0, Math.PI * 2);
-    g.fillStyle = 'rgba(148, 226, 213, 0.24)';
-    g.fill();
-
-    g.beginPath();
-    g.arc(xx, pyDiff, 2.8, 0, Math.PI * 2);
-    g.fillStyle = '#94e2d5';
-    g.fill();
-    g.restore();
-  }
+function renderPosterSignal(w, h) {
+  const canvas = document.createElement('canvas');
+  const dpr = 2;
+  canvas.width = w * dpr;
+  canvas.height = h * dpr;
+  renderSignal(canvas.getContext('2d'), w, h, dpr, signalSample(canvas.width), { poster: true });
+  return canvas;
 }
 
 new ResizeObserver(() => {

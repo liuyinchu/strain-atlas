@@ -287,6 +287,123 @@ function telescope(parent, sign, m, detail) {
       rod(g, [side * 0.24, -0.27, -0.02], [side * 0.29, -0.09, 0.68], 0.027, m.alloy);
   }
 }
+// Each detailed subsystem owns its materials. Maps and geometry can stay shared.
+function subsystem(group, accent) {
+  const clones = new Map();
+  const weight = { value: 0 };
+  group.traverse(node => {
+    const original = node.material;
+    if (!original?.isMeshStandardMaterial) return;
+    if (!clones.has(original)) {
+      const material = original.clone();
+      material.onBeforeCompile = shader => {
+        shader.uniforms.selection = weight;
+        shader.uniforms.accent = { value: accent };
+        shader.fragmentShader = 'uniform vec3 accent; uniform float selection;\n' + shader.fragmentShader;
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+            float edge = pow(1. - saturate(dot(normalize(vViewPosition), normal)), 2.8);
+            totalEmissiveRadiance += selection * accent * (.047 + .48 * edge);
+          `
+        );
+      };
+      clones.set(original, material);
+    }
+    node.material = clones.get(original);
+  });
+  return (target, dt, instant) => {
+    const next = instant ? target : T.MathUtils.damp(weight.value, target, 12, dt);
+    if (Math.abs(next - weight.value) < .0001 && !instant) return;
+    weight.value = next;
+    for (const [original, material] of clones) {
+      material.color.copy(original.color).multiplyScalar(.84 + .19 * next);
+      material.envMapIntensity = original.envMapIntensity * (.86 + .37 * next);
+    }
+  };
+}
+
+function alignmentBeams(telescopes) {
+  const beams = [];
+  const geometry = new T.CylinderGeometry(.105, .036, 2.2, 24, 1, true);
+  const material = new T.ShaderMaterial({
+    transparent: true, depthWrite: false, toneMapped: false, blending: T.AdditiveBlending,
+    uniforms: { beamColor: { value: new T.Color() } },
+    vertexShader: `
+      varying float distanceAlong;
+      varying vec3 eyeNormal, viewDirection;
+      void main() {
+        distanceAlong = uv.y;
+        vec4 eye = modelViewMatrix * vec4(position, 1.);
+        eyeNormal = normalMatrix * normal;
+        viewDirection = -eye.xyz;
+        gl_Position = projectionMatrix * eye;
+      }
+    `,
+    fragmentShader: `
+      varying float distanceAlong;
+      varying vec3 eyeNormal, viewDirection;
+      uniform vec3 beamColor;
+      void main() {
+        float facing = abs(dot(normalize(eyeNormal), normalize(viewDirection)));
+        float core = .12 + .56 * pow(facing, 2.);
+        gl_FragColor = vec4(beamColor, core * pow(1. - distanceAlong, 1.85));
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+  for (const telescope of telescopes) {
+    const beam = mesh(telescope, geometry, material, 0, 0, .97 + 1.1);
+    beam.rotation.x = Math.PI / 2;
+    beams.push(beam);
+  }
+  return (visible, color) => {
+    material.uniforms.beamColor.value.set(color);
+    for (const beam of beams) beam.visible = visible;
+  };
+}
+
+function assemblyGuides(root) {
+  const guide = new T.Group();
+  root.add(guide);
+  const dashed = new T.LineDashedMaterial({
+    transparent: true, depthWrite: false, toneMapped: false, dashSize: .038, gapSize: .028,
+  });
+  const ring = new T.RingGeometry(.026, .035, 18);
+  const outline = new T.MeshBasicMaterial({
+    transparent: true, depthWrite: false, toneMapped: false, side: T.DoubleSide,
+  });
+  const axes = [];
+  for (const sign of [-1, 1]) {
+    for (const [x, z, y, delta] of [
+      [.67, .64, -.34, -.32], [.42, -.24, .19, .83],
+      [.57, .72, .08, .48], [.66, -.47, .28, 1.51]
+    ]) {
+      const geometry = new T.BufferGeometry().setFromPoints([new T.Vector3(), new T.Vector3(0, 1, 0)]);
+      const line = new T.Line(geometry, dashed);
+      line.computeLineDistances();
+      line.position.set(sign * x, y, z);
+      const marker = mesh(guide, ring, outline);
+      marker.rotation.x = Math.PI / 2;
+      guide.add(line);
+      axes.push({ line, marker, delta });
+    }
+  }
+  return (f, color) => {
+    guide.visible = f > .02;
+    if (!guide.visible) return;
+    dashed.color.set(color);
+    outline.color.set(color);
+    dashed.opacity = .61 * f;
+    outline.opacity = .85 * f;
+    for (const { line, marker, delta } of axes) {
+      line.scale.y = f * delta;
+      marker.position.copy(line.position);
+      marker.position.y += line.scale.y;
+    }
+  };
+}
+
 export function buildCraft(mission, detail = true) {
   const m = mat(),
     root = new T.Group(),
@@ -420,15 +537,31 @@ export function buildCraft(mission, detail = true) {
     parent.add(a);
     anchors[which] = a;
   }
-  anchor('solar', solar, lisa ? 0.8 : -1.71, 0.5, lisa ? -0.53 : 0.18);
+  anchor('solar', solar, lisa ? -1.38 : -1.85, lisa ? .5 : .29, .16);
   anchor('optics', optics, 0.8, 0.03, 1.26);
   anchor('inertial', core, -0.42, 0.35, -0.04);
   anchor('propulsion', jets, 0.67, -0.36, 0.74);
-  function explode(f) {
+  if (!detail) return { root };
+
+  const accent = new T.Color();
+  const groups = { bus, solar, optics, inertial: core, propulsion: jets };
+  const partsToLight = Object.entries(groups).map(([key, group]) => ({
+    key, apply: subsystem(group, accent),
+  }));
+  const setBeams = alignmentBeams(optics.children.filter(child => child.isGroup));
+  const guides = assemblyGuides(root);
+  function update(f, state, hoverKey, dt) {
+    accent.set(state.colors.accent);
+    for (const { key, apply } of partsToLight) {
+      const intensity = key === state.part ? 1 : key === hoverKey ? .61 : 0;
+      apply(intensity, dt, state.reduced || dt === 0);
+    }
+    guides(f, state.colors.secondary);
+    setBeams(state.layers.links, state.colors.diff);
     solar.position.y = f * 1.51;
     core.position.y = f * 0.83;
     optics.position.y = f * 0.48;
     jets.position.y = -f * 0.32;
   }
-  return { root, anchors, explode };
+  return { root, anchors, update };
 }
